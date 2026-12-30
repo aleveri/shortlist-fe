@@ -1016,3 +1016,26 @@ dialog .notice {
   color: var(--muted);
   line-height: 1.5;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto;
+    transition: none;
+    animation: none;
+  }
+}
+@media (max-width: 400px) {
+  .dialog-buttons, .summary-title, .tabs {
+    flex-wrap: wrap;
+  }
+  .dialog-buttons button {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+  .notice {
+    flex-wrap: wrap;
+  }
+  .notice span {
+    flex: 1 1 65%;
+  }
+}

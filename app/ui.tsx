@@ -130,6 +130,7 @@ export function JobRow({
   return (
     <li
       className={`job ${blocker && (draft || (!app && !closed)) ? "tall" : ""}`}
+      aria-label={job.title + " at " + job.client}
       data-opening={job.id}
       data-state={tag}
     >
@@ -152,7 +153,7 @@ export function JobRow({
         </span>
         {blocker && (
           <p className="reason">
-            {!app && closed ? "Choose an open job." : reserved ? blocker.shortMessage : blocker.message}
+            {!app && closed ? "Choose an open job." : reserved ? blocker.shortMessage ?? blocker.message : blocker.message}
           </p>
         )}
         {presented && closed && <p className="reason">Opening closed. You can still withdraw.</p>}

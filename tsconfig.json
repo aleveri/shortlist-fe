@@ -23,6 +23,8 @@
   "include": [
     "app",
     "tests",
-    "vite.config.ts"
+    "vite.config.ts",
+    "playwright.config.ts",
+    "e2e"
   ]
 }

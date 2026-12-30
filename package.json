@@ -13,15 +13,20 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "node --import tsx --test tests/*.test.tsx",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sync-contract": "node scripts/contract.mjs --sync",
+    "check-contract": "node scripts/contract.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "lucide-react": "1.31.0",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@eslint/js": "9.39.4",
+    "@playwright/test": "1.66.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",

@@ -22,7 +22,7 @@ test("the roster and profile use the same base URL and preserve the demo ID", as
   const client = createClient("https://api.example", async (url, options) => {
     urls.push(String(url));
     assert.equal(options?.cache, "no-store");
-    return Response.json(urls.length === 1 ? roster : { openings: [], applications: [] });
+    return Response.json(urls.length === 1 ? roster : { ...roster.candidates[0], summary: "", summaryTag: crypto.randomUUID(), reservation: null, openings: [], applications: [] });
   });
   assert.deepEqual(await client.roster(), roster);
   await client.profile("/api/candidates/person1?demo=demo1");
@@ -37,7 +37,7 @@ test("summary edits quote If-Match and preserve the original request key on retr
   const client = createClient("", async (url, init) => {
     assert.equal(url, "/api/candidates/person1/summary");
     calls.push(init!);
-    return Response.json({});
+    return Response.json({ action: "summary", applicationId: null });
   });
   const save = {
     path: "/api/candidates/person1/summary",
@@ -47,7 +47,8 @@ test("summary edits quote If-Match and preserve the original request key on retr
   };
   await client.write(save);
   await client.write(save);
-  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[0].headers, calls[1].headers);
+  assert.equal(calls[0].body, calls[1].body);
   assert.equal(calls[0].method, "PUT");
   const headers = new Headers(calls[0].headers);
   assert.equal(headers.get("If-Match"), JSON.stringify(save.tag));
@@ -67,7 +68,8 @@ test("draft requests preserve the backend's actionable conflict message", async 
     body: { openingId: "job1", recruiterId: "agent1" },
   });
   assert.equal(res.status, 409);
-  assert.equal((await res.json()).message, "Withdraw the presentation first.");
+  assert.ok(!res.ok);
+  assert.equal(res.message, "Withdraw the presentation first.");
 });
 
 test("empty or unavailable roster fails before the workspace renders", async () => {

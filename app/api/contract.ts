@@ -1,5 +1,5 @@
-// Public HTTP response types, version 1. The backend owns this file.
-// Copy it unchanged to the frontend when the API contract changes.
+// Public HTTP types, version 1. The backend owns this file.
+// Generate the frontend copy with `npm run sync-contract` in shortlist-fe.
 export type Status = "draft" | "presented" | "withdrawn";
 export type Application = {
   id: string;
@@ -38,6 +38,7 @@ export type Blocker = {
 
 export type Person = Pick<Candidate, "id" | "name" | "role">;
 export type Recruiter = { id: string; name: string };
+export type Client = { id: string; name: string };
 export type Roster = { candidates: Person[]; recruiters: Recruiter[] };
 
 export type Reservation = {
@@ -59,4 +60,20 @@ export type Job = Opening & {
 export type Profile = Candidate & {
   reservation: Reservation | null;
   openings: Job[];
+};
+
+export type AddRequest = { recruiterId: string; openingId: string };
+export type PresentRequest = { recruiterId: string; summaryTag: string };
+export type WithdrawRequest = { recruiterId: string; expectedStatus: "draft" | "presented" };
+export type SummaryRequest = { recruiterId: string; summary: string };
+export type WriteResult = {
+  action: "add" | "present" | "withdraw" | "summary";
+  applicationId: string | null;
+};
+export type ProblemBody = {
+  requestId?: string;
+  code: string;
+  message: string;
+  reasons?: Blocker[];
+  reservation?: Reservation | null;
 };

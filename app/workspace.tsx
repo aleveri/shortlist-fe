@@ -1,35 +1,27 @@
 import {
   Check,
   ChevronDown,
-  ChevronRight,
   Copy,
   FileText,
   Plus,
   RefreshCw,
-  Search,
   X,
   BriefcaseBusiness,
   CircleCheck,
   CircleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useMemo } from "react";
-import type { Application, Job, Profile, Roster } from "./api/contract";
-import { createClient, type WriteRequest } from "./api/client";
-import { Avatar, Dialog, EmptyHistory, Identity, JobRow, Reservation } from "./ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Application, Job, Roster } from "./api/contract";
+import type { WriteRequest } from "./api/client";
+import { SummaryEditor, type Edit } from "./components/SummaryEditor";
+import { CandidateRoster } from "./components/CandidateRoster";
+import { apiPath, demoQuery, useCandidateProfile } from "./hooks/useCandidateProfile";
+import { Dialog, EmptyHistory, Identity, JobRow, Reservation } from "./ui";
 import type { EventAction } from "./ui";
 
-type Route = { id: string; demo: string };
-type Edit = { kind: "edit"; text: string; tag: string };
 type Modal = Edit | { kind: "withdraw"; job: Job; app: Application } | { kind: "fresh" };
 type Notice = { text: string; error?: boolean };
 type Pending = WriteRequest & { message: string; id: string };
-
-function currentRoute(initialId: string): Route {
-  const query = new URLSearchParams(location.search);
-  return { id: query.get("candidate") || initialId, demo: query.get("demo") || "main" };
-}
-const apiPath = (route: Route) => `/api/candidates/${encodeURIComponent(route.id)}`;
-const demoQuery = (route: Route) => "?demo=" + encodeURIComponent(route.demo);
 
 function savedRecruiter() {
   try {
@@ -40,98 +32,31 @@ function savedRecruiter() {
 }
 
 export default function Workspace({ candidates, recruiters }: Roster) {
-  const api = useMemo(() => createClient(import.meta.env.VITE_API_ORIGIN), []);
-  const initialId = candidates[0].id;
-  const [route, setRoute] = useState<Route>(() => currentRoute(initialId));
   const [selection, setSelection] = useState(savedRecruiter);
   const [search, setSearch] = useState("");
-  const [profile, setProfile] = useState<Profile>();
   const [dialog, setDialog] = useState<Modal>();
   const [historyTab, setHistoryTab] = useState(false);
   const [notice, setNotice] = useState<Notice>();
-  const [readError, setReadError] = useState("");
   const [pending, setPending] = useState("");
   const [retry, setRetry] = useState<Pending>();
   const [copied, setCopied] = useState(false);
-  const pendingRead = useRef<AbortController | null>(null);
-  const cancelRead = useCallback(() => pendingRead.current?.abort(), []);
-  const busyRef = useRef(false);
-  const routeRef = useRef(route);
   const tabs = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  function clearFailure() {
+    setNotice(undefined);
+    setRetry(undefined);
+  }
+  const resetView = useCallback(() => {
+    setHistoryTab(false);
+    setDialog(undefined);
+    clearFailure();
+  }, []);
+  const initialId = candidates[0].id;
+  const { api, route, routeRef, profile, readError, navigate, refresh, cancelRead, busyRef } =
+    useCandidateProfile(initialId, resetView);
   const busy = Boolean(pending);
   const recruiter = recruiters.find((r) => r.id === selection) ?? recruiters[0];
   const actor = recruiter.id;
-  const filtered = candidates.filter((p) =>
-    [p.name, p.role].some((v) => v.toLowerCase().includes(search.trim().toLowerCase())),
-  );
-
-  const refresh = useCallback(async (at: Route) => {
-    cancelRead();
-    const controller = new AbortController();
-    pendingRead.current = controller;
-    const { signal } = controller;
-    try {
-      const data = await api.profile(apiPath(at) + demoQuery(at), signal);
-      if (signal.aborted) return;
-      setProfile(data);
-      setReadError("");
-    } catch (e) {
-      if (!signal.aborted)
-        setReadError(
-          e instanceof Error && !(e instanceof TypeError)
-            ? e.message
-            : "Could not refresh the profile. Check your connection and try again.",
-        );
-    }
-  }, [api, cancelRead]);
-
-  const navigate = useCallback(
-    (to: Route, push = true) => {
-      if (push) {
-        const url = new URL(location.href);
-        url.searchParams.set("candidate", to.id);
-        if (to.demo !== "main") url.searchParams.set("demo", to.demo);
-        else url.searchParams.delete("demo");
-        window.history.pushState(null, "", url);
-      }
-      routeRef.current = to;
-      setRoute(to);
-      setProfile(undefined);
-      setHistoryTab(false);
-      setNotice(undefined);
-      setRetry(undefined);
-      setDialog(undefined);
-      setReadError("");
-      void refresh(to);
-    },
-    [refresh],
-  );
-
-  useEffect(() => {
-    const pop = () => navigate(currentRoute(initialId), false);
-    pop();
-    const sync = () => {
-      if (!busyRef.current && document.visibilityState === "visible") void refresh(routeRef.current);
-    };
-    window.addEventListener("popstate", pop);
-    window.addEventListener("focus", sync);
-    document.addEventListener("visibilitychange", sync);
-    const channel =
-      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("shortlist.refresh") : null;
-    if (channel)
-      channel.onmessage = (e) => {
-        if (e.data === JSON.stringify(routeRef.current)) sync();
-      };
-    return () => {
-      cancelRead();
-      window.removeEventListener("popstate", pop);
-      window.removeEventListener("focus", sync);
-      document.removeEventListener("visibilitychange", sync);
-      channel?.close();
-    };
-  }, [cancelRead, initialId, navigate, refresh]);
-
   useEffect(() => {
     if (!notice || notice.error) return;
     const timer = setTimeout(() => setNotice(undefined), 3800);
@@ -148,7 +73,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
   function openEditor() {
     if (!profile) return;
     returnFocus.current = document.activeElement as HTMLElement;
-    setNotice(undefined);
+    clearFailure();
     setDialog({ kind: "edit", text: profile.summary, tag: profile.summaryTag });
   }
 
@@ -161,11 +86,9 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     setNotice(undefined);
     setRetry(undefined);
     try {
-      const response = await api.write(op);
-      const result = (await response.json().catch(() => ({}))) as { message?: string; id?: string };
+      const result = await api.write(op);
       if (at !== routeRef.current) return;
-      if (response.status >= 500) throw Error("Write not confirmed.");
-      if (!response.ok) {
+      if (!result.ok) {
         if (!op.tag) setDialog(undefined);
         setNotice({ error: true, text: result.message || "Please refresh and try again." });
       } else {
@@ -184,7 +107,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
         }
       }
       await refresh(at);
-      if (op.tag && response.ok)
+      if (op.tag && result.ok)
         requestAnimationFrame(() => {
           const target = returnFocus.current;
           if (target?.isConnected) target.focus();
@@ -208,7 +131,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     if (!profile) return;
     if (action === "withdraw" && app?.status === "presented" && !confirmed) {
       returnFocus.current = document.activeElement as HTMLElement;
-      setNotice(undefined);
+      clearFailure();
       setDialog({ kind: "withdraw", job, app });
       return;
     }
@@ -260,7 +183,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
       {notice.error ? <CircleAlert size={19} /> : <CircleCheck size={19} />}
       <span>{notice.text}</span>
       {retry && (
-        <button type="button" className="text-button" onClick={() => submit(retry)}>
+        <button type="button" className="text-button" disabled={busy} onClick={() => submit(retry)}>
           Retry
         </button>
       )}
@@ -313,7 +236,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
               disabled={busy}
               onClick={() => {
                 returnFocus.current = document.activeElement as HTMLElement;
-                setNotice(undefined);
+                clearFailure();
                 setDialog({ kind: "fresh" });
               }}
             >
@@ -330,8 +253,10 @@ export default function Workspace({ candidates, recruiters }: Roster) {
               <ChevronDown size={16} />
               <select
                 aria-label="Recruiter"
+                disabled={busy}
                 value={actor}
                 onChange={(e) => {
+                  clearFailure();
                   setSelection(e.target.value);
                   try {
                     sessionStorage.setItem("shortlist.actor", e.target.value);
@@ -351,60 +276,11 @@ export default function Workspace({ candidates, recruiters }: Roster) {
         </div>
       </header>
       <main className="layout">
-        <aside className="card roster">
-          <div className="list-top">
-            <h2>
-              Candidates <span className="count">{filtered.length}</span>
-            </h2>
-            <label className="search">
-              <Search size={18} />
-              <input
-                type="search"
-                aria-label="Search candidates"
-                placeholder="Search candidates"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
-                <button type="button" className="icon" aria-label="Clear search" onClick={() => setSearch("")}>
-                  <X size={16} />
-                </button>
-              )}
-            </label>
-          </div>
-          <nav aria-label="Candidates">
-            {filtered.map((p) => (
-              <button
-                type="button"
-                key={p.id}
-                className="person"
-                disabled={busy}
-                aria-current={p.id === route.id ? "page" : undefined}
-                onClick={() => {
-                  if (p.id !== route.id) navigate({ ...route, id: p.id });
-                  else void refresh(route);
-                  if (window.innerWidth <= 760)
-                    document.getElementById("detail")?.scrollIntoView({ block: "start" });
-                }}
-              >
-                <Avatar person={p} />
-                <span className="person-label">
-                  <strong>{p.name}</strong>
-                  <small>{p.role}</small>
-                </span>
-                {route.id === p.id && <ChevronRight size={17} className="current-indicator" />}
-              </button>
-            ))}
-            {!filtered.length && (
-              <div className="empty">
-                <strong>No candidates found</strong>
-                <button type="button" className="text-button" onClick={() => setSearch("")}>
-                  Clear search
-                </button>
-              </div>
-            )}
-          </nav>
-        </aside>
+        <CandidateRoster candidates={candidates} search={search} setSearch={setSearch}
+          selected={route.id} busy={busy} choose={(id) => {
+            if (id !== route.id) navigate({ ...route, id });
+            else void refresh(route);
+          }} />
         <div id="detail" className="detail">
           {readError && (
             <div className="read-error" role="alert">
@@ -479,59 +355,16 @@ export default function Workspace({ candidates, recruiters }: Roster) {
           onClose={closeDialog}
         >
           {dialog.kind === "edit" && profile ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submit({
-                  path: apiPath(routeRef.current) + "/summary" + demoQuery(routeRef.current),
-                  tag: dialog.tag,
-                  body: { recruiterId: actor, summary: dialog.text },
-                  key: crypto.randomUUID(),
-                  id: "summary",
-                  message: "Summary saved.",
-                });
-              }}
-            >
-              <label htmlFor="summary">{profile.name}</label>
-              <textarea
-                id="summary"
-                rows={5}
-                value={dialog.text}
-                maxLength={4000}
-                disabled={busy}
-                onChange={(e) => setDialog({ ...dialog, text: e.target.value })}
-              />
-              <p>Use fictional information only. A summary is required to present a draft.</p>
-              {dialog.tag !== profile.summaryTag && (
-                <div className="comparison">
-                  <strong>Latest saved summary</strong>
-                  <p>{profile.summary || "No summary"}</p>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => {
-                      setDialog({ ...dialog, tag: profile.summaryTag });
-                      setNotice(undefined);
-                    }}
-                  >
-                    Keep my text for review
-                  </button>
-                </div>
-              )}
-              {alert}
-              <div className="dialog-buttons">
-                <button type="button" className="outline" disabled={busy} onClick={closeDialog}>
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="primary"
-                  disabled={busy || dialog.tag !== profile.summaryTag}
-                >
-                  Save summary
-                </button>
-              </div>
-            </form>
+            <SummaryEditor profile={profile} dialog={dialog} busy={busy} alert={alert}
+              change={(edit) => { setDialog(edit); clearFailure(); }}
+              closeDialog={closeDialog} save={() => submit({
+                path: apiPath(route) + "/summary" + demoQuery(route),
+                tag: dialog.tag,
+                body: { recruiterId: actor, summary: dialog.text },
+                key: crypto.randomUUID(),
+                id: "summary",
+                message: "Summary saved.",
+              })} />
           ) : dialog.kind === "withdraw" ? (
             <>
               <p>

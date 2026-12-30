@@ -1,9 +1,31 @@
-import { StrictMode, useEffect, useState } from "react";
+import { Component, type ReactNode, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Roster } from "./api/contract";
 import { createClient } from "./api/client";
 import Workspace from "./workspace";
 import "./globals.css";
+
+class WorkspaceBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error({ event: "workspace_render_failed", error: error.name });
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="startup card" role="alert">
+        <p>Shortlist could not display this workspace. Reload to get the latest saved data.</p>
+        <button className="primary" type="button" onClick={() => location.reload()}>Reload</button>
+      </main>
+    );
+  }
+}
 
 function App() {
   const [roster, setRoster] = useState<Roster>();
@@ -48,4 +70,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><WorkspaceBoundary><App /></WorkspaceBoundary></StrictMode>);

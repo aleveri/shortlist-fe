@@ -1,3 +1,4 @@
+import { confirmWrite, profileSchema, rosterSchema } from "./schemas.ts";
 import type { Profile, Roster } from "./contract";
 
 export type WriteRequest = { path: string; key: string; body: object; tag?: string };
@@ -14,36 +15,48 @@ export function apiOrigin(value?: string) {
   return url.origin;
 }
 
-export function createClient(origin?: string, send: typeof fetch = fetch) {
+export function createClient(origin?: string, send: typeof fetch = fetch, timeoutMs = 12000) {
   const base = apiOrigin(origin);
-  const read = async (path: string, signal?: AbortSignal) => {
-    const response = await send(base + path, { cache: "no-store", signal });
-    const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.message || "Could not load data from the API.");
-    if (!data) throw new Error("Could not load data from the API.");
+  async function request(path: string, init: RequestInit, external?: AbortSignal) {
+    const deadline = AbortSignal.timeout(timeoutMs);
+    const signal = external ? AbortSignal.any([external, deadline]) : deadline;
+    try {
+      const response = await send(base + path, { ...init, signal });
+      const data: unknown = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      return { response, data };
+    } catch (error) {
+      if (deadline.aborted) throw new Error("Request timed out. Check your connection and try again.");
+      throw error;
+    }
+  }
+
+  function message(data: unknown) {
+    return data && typeof data === "object" && "message" in data && typeof data.message === "string"
+      ? data.message : "Could not load data from the API.";
+  }
+
+  async function read(path: string, signal?: AbortSignal) {
+    const { response, data } = await request(path, { cache: "no-store" }, signal);
+    if (!response.ok) throw new Error(message(data));
     return data;
-  };
+  }
 
   return {
     async roster(signal?: AbortSignal): Promise<Roster> {
-      const data = await read("/api/candidates", signal);
-      if (!Array.isArray(data?.candidates) || !Array.isArray(data?.recruiters)) {
-        throw new Error("Unexpected response from the candidates API.");
-      }
-      if (!data.candidates.length || !data.recruiters.length) {
-        throw new Error("The workspace needs at least one candidate and one recruiter.");
-      }
-      return data;
+      const parsed = rosterSchema.safeParse(await read("/api/candidates", signal));
+      if (!parsed.success) throw new Error("Expected at least one candidate and one recruiter with valid details.");
+      return parsed.data;
     },
     async profile(path: string, signal?: AbortSignal): Promise<Profile> {
-      const data = await read(path, signal);
-      if (!Array.isArray(data?.openings) || !Array.isArray(data?.applications)) {
+      const parsed = profileSchema.safeParse(await read(path, signal));
+      if (!parsed.success || encodeURIComponent(parsed.data.id) !== path.split("?")[0].split("/").at(-1)) {
         throw new Error("Unexpected response from the profile API.");
       }
-      return data;
+      return parsed.data;
     },
-    write(op: WriteRequest) {
-      return send(base + op.path, {
+    async write(op: WriteRequest) {
+      const { response, data } = await request(op.path, {
         method: op.tag ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
@@ -52,6 +65,9 @@ export function createClient(origin?: string, send: typeof fetch = fetch) {
         },
         body: JSON.stringify(op.body),
       });
+      if (response.status >= 500 || response.status === 408) throw new Error("Write not confirmed.");
+      if (!response.ok) return { ok: false as const, status: response.status, message: message(data) };
+      return { ok: true as const, status: response.status, ...confirmWrite(op.path, data) };
     },
   };
 }
