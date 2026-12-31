@@ -1,5 +1,9 @@
 # Shortlist frontend
 
+[Open the live demo](https://shortlist-aleveri.pages.dev/)
+
+Choose **Fresh demo** to start each case with the original sample data. No sign-in is required. Use fictional information only.
+
 The [Shortlist API](https://github.com/aleveri/shortlist-be) supplies the data for this interface.
 
 A React and TypeScript application for recruiters. Vite builds a static site. The backend supplies the roster, profile data and eligibility decisions through HTTP.
