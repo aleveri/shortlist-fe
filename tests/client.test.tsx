@@ -78,3 +78,22 @@ test("empty or unavailable roster fails before the workspace renders", async () 
   const down = createClient("", async () => Response.json({ message: "Busy" }, { status: 503 }));
   await assert.rejects(down.roster(), /Busy/);
 });
+
+test("only a validated profile for the same demo and page can satisfy a 304", async () => {
+  const path = "/api/candidates/person1?demo=one&historyPage=1";
+  const profile = { ...roster.candidates[0], summary: "", summaryTag: crypto.randomUUID(),
+    reservation: null, openings: [], applications: [] };
+  const seen: (string | null)[] = [];
+  const client = createClient("", async (_, options) => {
+    seen.push(new Headers(options?.headers).get("If-None-Match"));
+    if (seen.length === 1) return Response.json(profile, { headers: { ETag: '"first"' } });
+    if (seen.length === 2) return Response.json({}, { headers: { ETag: '"invalid"' } });
+    return new Response(null, { status: 304 });
+  });
+  const original = await client.profile(path);
+  await assert.rejects(client.profile(path), /Unexpected response/);
+  assert.equal(await client.profile(path), original);
+  await assert.rejects(client.profile(path.replace("one", "two")));
+  await assert.rejects(client.profile(path.replace("Page=1", "Page=2")));
+  assert.deepEqual(seen, [null, '"first"', '"first"', null, null]);
+});

@@ -21,12 +21,13 @@ export function apiOrigin(value?: string) {
 
 export function createClient(origin?: string, send: typeof fetch = fetch, timeoutMs = 12000) {
   const base = apiOrigin(origin);
+  let last: { path: string; tag: string; profile: Profile } | undefined;
   async function request(path: string, init: RequestInit, external?: AbortSignal) {
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = external ? AbortSignal.any([external, deadline]) : deadline;
     try {
       const response = await send(base + path, { ...init, signal });
-      const data: unknown = await response.json().catch(() => null);
+      const data: unknown = response.status === 304 ? null : await response.json().catch(() => null);
       signal.throwIfAborted();
       return { response, data };
     } catch (error) {
@@ -53,10 +54,19 @@ export function createClient(origin?: string, send: typeof fetch = fetch, timeou
       return parsed.data;
     },
     async profile(path: string, signal?: AbortSignal): Promise<Profile> {
-      const parsed = profileSchema.safeParse(await read(path, signal));
+      const cached = last?.path === path ? last : undefined;
+      const { response, data } = await request(path, {
+        cache: "no-store",
+        headers: cached ? { "If-None-Match": cached.tag } : {},
+      }, signal);
+      if (response.status === 304 && cached) return cached.profile;
+      if (!response.ok) throw new Error(message(data));
+      const parsed = profileSchema.safeParse(data);
       if (!parsed.success || encodeURIComponent(parsed.data.id) !== path.split("?")[0].split("/").at(-1)) {
         throw new Error("Unexpected response from the profile API.");
       }
+      const tag = response.headers.get("ETag");
+      last = tag ? { path, tag, profile: parsed.data } : undefined;
       return parsed.data;
     },
     async write(op: WriteRequest) {

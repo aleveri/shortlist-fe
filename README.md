@@ -53,7 +53,7 @@ For the concurrency exercise, choose Peter Vale and copy the demo link to a seco
 
 Edits are stored in this tab by recruiter, demo and candidate. Reopen the editor to restore unsaved work after navigation or reload. Cancel asks before discarding a modified draft. If session storage is unavailable, recovery lasts only while this page is open. A restored edit keeps its original version so it cannot silently replace a newer save.
 
-Visible profiles check for updates every 15 seconds. Repeated failures increase that interval up to two minutes. Focus, reconnect and same-origin tab notifications trigger additional reads. The editor preserves local input during refresh. A successful retry is checked against the latest profile so an earlier draft that another recruiter withdrew is reported accurately.
+Visible profiles check for updates every 15 seconds. The client keeps one validated profile in memory and reuses it on HTTP 304 only for the same candidate, demo and history page. A failed refresh disables new profile actions until a successful read. Repeated failures increase that interval up to two minutes. Focus, reconnect and same-origin tab notifications trigger additional reads. The editor preserves local input during refresh. A successful retry is checked against the latest profile so an earlier draft that another recruiter withdrew is reported accurately.
 
 The Applications tab shows every active application plus 20 withdrawals per page. The backend protects recently used demo links for at least 24 hours. Select Fresh demo to replace an expired link. The default workspace never expires.
 

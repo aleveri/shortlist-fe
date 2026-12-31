@@ -43,6 +43,8 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
             ? e.message
             : "Could not refresh the profile. Check your connection and try again.",
         );
+    } finally {
+      if (pendingRead.current === controller) pendingRead.current = null;
     }
   }, [api, cancelRead]);
 
@@ -74,7 +76,7 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
     };
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      if (!busyRef.current && document.visibilityState === "visible" && navigator.onLine) {
+      if (!pendingRead.current && !busyRef.current && document.visibilityState === "visible" && navigator.onLine) {
         await refresh(routeRef.current);
       }
       if (!stopped) timer = setTimeout(poll, 15000 * 2 ** Math.min(3, failures.current));

@@ -1,15 +1,6 @@
-import {
-  Check,
-  ChevronDown,
-  Copy,
-  FileText,
-  Plus,
-  RefreshCw,
-  X,
-  BriefcaseBusiness,
-  CircleCheck,
-  CircleAlert,
-} from "lucide-react";
+import { Plus, X, CircleCheck, CircleAlert } from "lucide-react";
+import { ApplicationPanel } from "./components/ApplicationPanel";
+import { WorkspaceHeader } from "./components/WorkspaceHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Application, Job, Roster } from "./api/contract";
 import { useCandidateMutations, type Notice, type Pending } from "./hooks/useCandidateMutations";
@@ -17,7 +8,7 @@ import { useSummaryDraft } from "./hooks/useSummaryDraft";
 import { SummaryEditor, type Edit } from "./components/SummaryEditor";
 import { CandidateRoster } from "./components/CandidateRoster";
 import { apiPath, demoQuery, useCandidateProfile } from "./hooks/useCandidateProfile";
-import { Dialog, EmptyHistory, Identity, JobRow, Reservation } from "./ui";
+import { Dialog, Identity } from "./ui";
 import type { EventAction } from "./ui";
 
 type Modal = Edit | { kind: "withdraw"; job: Job; app: Application } | { kind: "fresh" };
@@ -34,10 +25,8 @@ export default function Workspace({ candidates, recruiters }: Roster) {
   const [selection, setSelection] = useState(savedRecruiter);
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Modal>();
-  const [historyTab, setHistoryTab] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [retry, setRetry] = useState<Pending>();
-  const [copied, setCopied] = useState(false);
   const tabs = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   function clearFailure() {
@@ -45,7 +34,6 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     setRetry(undefined);
   }
   const resetView = useCallback(() => {
-    setHistoryTab(false);
     setDialog(undefined);
     clearFailure();
   }, []);
@@ -55,9 +43,10 @@ export default function Workspace({ candidates, recruiters }: Roster) {
   const recruiter = recruiters.find((r) => r.id === selection) ?? recruiters[0];
   const actor = recruiter.id;
   const draft = useSummaryDraft(route.demo, route.id, actor, dialog?.kind === "edit" ? dialog : undefined);
-  const { pending, submit } = useCandidateMutations(
-    view, recruiters, setNotice, () => setDialog(undefined),
-    () => {
+  const { pending, submit } = useCandidateMutations({
+    view, recruiters, notify: setNotice, setRetry,
+    close: () => setDialog(undefined),
+    saved: () => {
       draft.remove();
       requestAnimationFrame(() => {
         const target = returnFocus.current;
@@ -65,9 +54,8 @@ export default function Workspace({ candidates, recruiters }: Roster) {
         else tabs.current?.querySelector<HTMLButtonElement>(".actions .primary")?.focus();
       });
     },
-    demo => { setSearch(""); navigate({ id: initialId, demo }); },
-    setRetry,
-  );
+    fresh: demo => { setSearch(""); navigate({ id: initialId, demo }); },
+  });
   const busy = Boolean(pending);
   useEffect(() => {
     if (!notice || notice.error) return;
@@ -126,25 +114,6 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     });
   }
 
-  function review() {
-    setHistoryTab(true);
-    requestAnimationFrame(() => {
-      const row = tabs.current?.querySelector<HTMLElement>('[data-state="presented"]');
-      row?.scrollIntoView({ block: "nearest" });
-      row?.querySelector("button")?.focus({ preventScroll: true });
-    });
-  }
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2400);
-    } catch {
-      setNotice({ error: true, text: "Copy the address from your browser to share this demo." });
-    }
-  }
-
   const alert = notice && (
     <div className={`notice ${notice.error ? "error" : ""}`} role={notice.error ? "alert" : "status"}>
       {notice.error ? <CircleAlert size={19} /> : <CircleCheck size={19} />}
@@ -168,80 +137,15 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     </div>
   );
 
-  const rows =
-    profile &&
-    (historyTab
-      ? profile.applications.flatMap((app) => {
-          const job = profile.openings.find((opening) => opening.id === app.opening);
-          return job ? [{ job, app }] : [];
-        })
-      : profile.openings.map((job) => ({ job, app: undefined })));
-
   return (
     <>
-      <header className="topbar">
-        <div className="bar-inner">
-          <div className="wordmark">
-            Shortlist
-          </div>
-          <div className="tools">
-            <button
-              type="button"
-              className="utility"
-              aria-label="Copy demo link"
-              title="Copy demo link"
-              onClick={copyLink}
-            >
-              {copied ? <Check size={17} /> : <Copy size={17} />}
-              <span>{copied ? "Copied" : "Copy link"}</span>
-            </button>
-            <button
-              type="button"
-              className="utility"
-              aria-label="Fresh demo"
-              title="Fresh demo"
-              disabled={busy}
-              onClick={() => {
-                returnFocus.current = document.activeElement as HTMLElement;
-                clearFailure();
-                setDialog({ kind: "fresh" });
-              }}
-            >
-              <RefreshCw size={16} />
-              <span>Fresh demo</span>
-            </button>
-            <div className="divider" />
-            <label className="recruiter">
-              <span className={`actor ${actor}`}>{recruiter.name[0]}</span>
-              <span>
-                <small>Recruiter</small>
-                <strong>{recruiter.name}</strong>
-              </span>
-              <ChevronDown size={16} />
-              <select
-                aria-label="Recruiter"
-                disabled={busy}
-                value={actor}
-                onChange={(e) => {
-                  clearFailure();
-                  setSelection(e.target.value);
-                  try {
-                    sessionStorage.setItem("shortlist.actor", e.target.value);
-                  } catch {
-                    // Keep the selection for this page even if tab storage is unavailable.
-                  }
-                }}
-              >
-                {recruiters.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        </div>
-      </header>
+      <WorkspaceHeader recruiter={recruiter} recruiters={recruiters} busy={busy}
+        select={id => { clearFailure(); setSelection(id); }}
+        fresh={() => {
+          returnFocus.current = document.activeElement as HTMLElement;
+          clearFailure();
+          setDialog({ kind: "fresh" });
+        }} />
       <main className="layout">
         <CandidateRoster candidates={candidates} search={search} setSearch={setSearch}
           selected={route.id} busy={busy} choose={(id) => {
@@ -264,55 +168,10 @@ export default function Workspace({ candidates, recruiters }: Roster) {
           )}
           {profile && (
             <>
-              <Identity person={profile} onEdit={openEditor} disabled={busy} />
-              <Reservation person={profile} review={review} inHistory={historyTab} />
-              <section className="card openings" ref={tabs} aria-label="Jobs and applications">
-                <div className="tabs">
-                  <button type="button" aria-pressed={!historyTab} onClick={() => setHistoryTab(false)}>
-                    <BriefcaseBusiness size={18} /> Job openings{" "}
-                    <span className="count">{profile.openings.length}</span>
-                  </button>
-                  <button type="button" aria-pressed={historyTab} onClick={() => setHistoryTab(true)}>
-                    <FileText size={18} /> Applications{" "}
-                    <span className="count">{profile.history?.total ?? profile.applications.length}</span>
-                  </button>
-                </div>
-                {!rows?.length ? (
-                  <EmptyHistory showJobs={() => setHistoryTab(false)} />
-                ) : (
-                  <>
-                    <div className="columns" aria-hidden="true">
-                      <span>Opening</span>
-                      <span>{historyTab ? "Status" : "Eligibility"}</span>
-                      <span>Actions</span>
-                    </div>
-                    <ul>
-                      {rows.map(({ job, app }) => (
-                        <JobRow
-                          key={app?.id ?? job.id}
-                          job={job}
-                          application={app}
-                          actor={recruiters.find((r) => r.id === app?.actor)?.name}
-                          pending={pending}
-                          busy={busy || Boolean(readError)}
-                          act={act}
-                          edit={openEditor}
-                          review={review}
-                        />
-                      ))}
-                    </ul>
-                    {historyTab && profile.history && profile.history.pages > 1 && (
-                      <nav className="pages" aria-label="Withdrawn application history">
-                        <button type="button" className="outline" disabled={busy || profile.history.page === 1}
-                          onClick={() => refresh(route, (profile.history?.page ?? 1) - 1)}>Newer</button>
-                        <span>Withdrawn history {profile.history.page} of {profile.history.pages}</span>
-                        <button type="button" className="outline" disabled={busy || profile.history.page >= profile.history.pages}
-                          onClick={() => refresh(route, (profile.history?.page ?? 1) + 1)}>Older</button>
-                      </nav>
-                    )}
-                  </>
-                )}
-              </section>
+              <Identity person={profile} onEdit={openEditor} disabled={busy || Boolean(readError)} />
+              <ApplicationPanel profile={profile} recruiters={recruiters} pending={pending}
+                busy={busy || Boolean(readError)} act={act} openEditor={openEditor} tabs={tabs}
+                changePage={page => void refresh(route, page)} />
             </>
           )}
         </div>

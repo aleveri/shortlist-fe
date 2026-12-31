@@ -21,15 +21,15 @@ export function confirmation(result: WriteResult, profile: Profile | undefined, 
   return "Your request succeeded. The application was later " + app.status + (name ? " by " + name : "") + ".";
 }
 
-export function useCandidateMutations(
-  view: ReturnType<typeof useCandidateProfile>,
-  recruiters: Recruiter[],
-  notify: (notice?: Notice) => void,
-  close: () => void,
-  saved: () => void,
-  fresh: (id: string) => void,
-  setRetry: (op?: Pending) => void,
-) {
+export function useCandidateMutations({ view, recruiters, notify, close, saved, fresh, setRetry }: {
+  view: ReturnType<typeof useCandidateProfile>;
+  recruiters: Recruiter[];
+  notify: (notice?: Notice) => void;
+  close: () => void;
+  saved: () => void;
+  fresh: (id: string) => void;
+  setRetry: (op?: Pending) => void;
+}) {
   const [pending, setPending] = useState("");
   const { api, routeRef, refresh, cancelRead, busyRef } = view;
 

@@ -111,3 +111,56 @@ test("visible profiles refresh remote edits without overwriting local input", as
   await expect(page.getByRole("textbox")).toHaveValue("Mine");
   await expect(button(page, "Save summary")).toBeDisabled();
 });
+
+test("lost summary, presentation and withdrawal responses replay the exact command", async ({ page }) => {
+  await start(page);
+  const job = page.locator('[data-opening="o1"]');
+  async function loseReply(action: string, trigger: () => Promise<void>, confirmation: string) {
+    const requests: string[] = [];
+    await page.route("**/" + action + "?*", async route => {
+      const req = route.request();
+      requests.push(JSON.stringify([req.headers()["idempotency-key"], req.headers()["if-match"], req.postData()]));
+      if (requests.length === 1) {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    }, { times: 2 });
+    await trigger();
+    await button(page, "Retry").click();
+    await expect(page.locator(".notice")).toContainText(confirmation);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toBe(requests[0]);
+  }
+  await button(page, "Edit summary").click();
+  await page.getByRole("textbox").fill("Experienced team lead");
+  await loseReply("summary", () => button(page, "Save summary").click(), "Summary saved");
+  await job.getByText("Add draft").click();
+  await loseReply("present", () => job.getByText("Present", { exact: true }).click(), "Presented to");
+  await job.getByText("Withdraw", { exact: true }).click();
+  await loseReply("withdraw", () => button(page, "Withdraw presentation").click(), "Withdrawn from");
+  await expect(job.getByText("Add draft")).toBeEnabled();
+});
+
+test("a failed refresh after a confirmed write retries only the read", async ({ page }) => {
+  await start(page);
+  let writes = 0;
+  let fail = true;
+  await page.route("**/applications?*", async route => {
+    writes++;
+    await route.continue();
+  });
+  await page.route("**/candidates/k1?*", async route => {
+    if (writes && fail) await route.abort();
+    else await route.continue();
+  });
+  const job = page.locator('[data-opening="o1"]');
+  await job.getByText("Add draft").click();
+  await expect(page.locator(".notice")).toContainText("Change confirmed");
+  await expect(job.getByText("Add draft")).toBeDisabled();
+  fail = false;
+  await button(page, "Retry").click();
+  await expect(job.getByText("Present", { exact: true })).toBeEnabled();
+  expect(writes).toBe(1);
+});
