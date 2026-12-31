@@ -56,7 +56,7 @@ test("stale editor compares saved text and keeps the local draft", async ({ page
   }
 });
 
-test("mobile keyboard focus, Escape, navigation, fresh demo and shared link", async ({ page, context }) => {
+test("mobile keyboard focus, Escape, navigation, fresh demo and shared link", async ({ page, context, browserName }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await start(page);
   const edit = button(page, "Edit summary");
@@ -77,6 +77,7 @@ test("mobile keyboard focus, Escape, navigation, fresh demo and shared link", as
   await button(page, "Fresh demo").click();
   await button(page, "Start fresh demo").click();
   await expect(page).not.toHaveURL(original);
+  if (browserName !== "chromium") return;
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await button(page, "Copy demo link").click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());

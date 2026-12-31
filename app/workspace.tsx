@@ -12,7 +12,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Application, Job, Roster } from "./api/contract";
-import type { WriteRequest } from "./api/client";
+import { useCandidateMutations, type Notice, type Pending } from "./hooks/useCandidateMutations";
+import { useSummaryDraft } from "./hooks/useSummaryDraft";
 import { SummaryEditor, type Edit } from "./components/SummaryEditor";
 import { CandidateRoster } from "./components/CandidateRoster";
 import { apiPath, demoQuery, useCandidateProfile } from "./hooks/useCandidateProfile";
@@ -20,8 +21,6 @@ import { Dialog, EmptyHistory, Identity, JobRow, Reservation } from "./ui";
 import type { EventAction } from "./ui";
 
 type Modal = Edit | { kind: "withdraw"; job: Job; app: Application } | { kind: "fresh" };
-type Notice = { text: string; error?: boolean };
-type Pending = WriteRequest & { message: string; id: string };
 
 function savedRecruiter() {
   try {
@@ -37,7 +36,6 @@ export default function Workspace({ candidates, recruiters }: Roster) {
   const [dialog, setDialog] = useState<Modal>();
   const [historyTab, setHistoryTab] = useState(false);
   const [notice, setNotice] = useState<Notice>();
-  const [pending, setPending] = useState("");
   const [retry, setRetry] = useState<Pending>();
   const [copied, setCopied] = useState(false);
   const tabs = useRef<HTMLDivElement>(null);
@@ -52,11 +50,25 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     clearFailure();
   }, []);
   const initialId = candidates[0].id;
-  const { api, route, routeRef, profile, readError, navigate, refresh, cancelRead, busyRef } =
-    useCandidateProfile(initialId, resetView);
-  const busy = Boolean(pending);
+  const view = useCandidateProfile(initialId, resetView);
+  const { route, profile, readError, navigate, refresh } = view;
   const recruiter = recruiters.find((r) => r.id === selection) ?? recruiters[0];
   const actor = recruiter.id;
+  const draft = useSummaryDraft(route.demo, route.id, actor, dialog?.kind === "edit" ? dialog : undefined);
+  const { pending, submit } = useCandidateMutations(
+    view, recruiters, setNotice, () => setDialog(undefined),
+    () => {
+      draft.remove();
+      requestAnimationFrame(() => {
+        const target = returnFocus.current;
+        if (target?.isConnected) target.focus();
+        else tabs.current?.querySelector<HTMLButtonElement>(".actions .primary")?.focus();
+      });
+    },
+    demo => { setSearch(""); navigate({ id: initialId, demo }); },
+    setRetry,
+  );
+  const busy = Boolean(pending);
   useEffect(() => {
     if (!notice || notice.error) return;
     const timer = setTimeout(() => setNotice(undefined), 3800);
@@ -64,6 +76,10 @@ export default function Workspace({ candidates, recruiters }: Roster) {
   }, [notice]);
 
   function closeDialog() {
+    if (dialog?.kind === "edit") {
+      if (dialog.dirty && !window.confirm("Discard your unsaved summary?")) return;
+      draft.remove();
+    }
     setDialog(undefined);
     setNotice(undefined);
     setRetry(undefined);
@@ -74,57 +90,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
     if (!profile) return;
     returnFocus.current = document.activeElement as HTMLElement;
     clearFailure();
-    setDialog({ kind: "edit", text: profile.summary, tag: profile.summaryTag });
-  }
-
-  async function submit(op: Pending) {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    const at = routeRef.current;
-    cancelRead();
-    setPending(op.id);
-    setNotice(undefined);
-    setRetry(undefined);
-    try {
-      const result = await api.write(op);
-      if (at !== routeRef.current) return;
-      if (!result.ok) {
-        if (!op.tag) setDialog(undefined);
-        setNotice({ error: true, text: result.message || "Please refresh and try again." });
-      } else {
-        setDialog(undefined);
-        if (op.path === "/api/demos" && result.id) {
-          setSearch("");
-          navigate({ id: initialId, demo: result.id });
-          setNotice({ text: op.message });
-          return;
-        }
-        setNotice({ text: op.message });
-        if (typeof BroadcastChannel !== "undefined") {
-          const channel = new BroadcastChannel("shortlist.refresh");
-          channel.postMessage(JSON.stringify(at));
-          channel.close();
-        }
-      }
-      await refresh(at);
-      if (op.tag && result.ok)
-        requestAnimationFrame(() => {
-          const target = returnFocus.current;
-          if (target?.isConnected) target.focus();
-          else tabs.current?.querySelector<HTMLButtonElement>(".actions .primary")?.focus();
-        });
-    } catch {
-      if (at !== routeRef.current) return;
-      setNotice({
-        text: "Could not confirm the change. Check the profile or retry the same request.",
-        error: true,
-      });
-      if (op.path !== "/api/demos") setRetry(op);
-      await refresh(at);
-    } finally {
-      busyRef.current = false;
-      setPending("");
-    }
+    setDialog(draft.open(profile));
   }
 
   function act(action: EventAction, job: Job, app?: Application, confirmed = false) {
@@ -135,13 +101,14 @@ export default function Workspace({ candidates, recruiters }: Roster) {
       setDialog({ kind: "withdraw", job, app });
       return;
     }
+    if (action === "withdraw" && (!app || app.status === "withdrawn")) return;
     const body =
       action === "add"
         ? { openingId: job.id }
         : action === "present"
           ? { summaryTag: profile.summaryTag }
-          : { expectedStatus: app!.status };
-    const at = routeRef.current;
+          : { expectedStatus: app?.status === "presented" ? "presented" as const : "draft" as const };
+    const at = route;
     const path =
       apiPath(at) + "/applications" + (app ? `/${app.id}/${action}` : "") + demoQuery(at);
     const message =
@@ -307,7 +274,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
                   </button>
                   <button type="button" aria-pressed={historyTab} onClick={() => setHistoryTab(true)}>
                     <FileText size={18} /> Applications{" "}
-                    <span className="count">{profile.applications.length}</span>
+                    <span className="count">{profile.history?.total ?? profile.applications.length}</span>
                   </button>
                 </div>
                 {!rows?.length ? (
@@ -334,6 +301,15 @@ export default function Workspace({ candidates, recruiters }: Roster) {
                         />
                       ))}
                     </ul>
+                    {historyTab && profile.history && profile.history.pages > 1 && (
+                      <nav className="pages" aria-label="Withdrawn application history">
+                        <button type="button" className="outline" disabled={busy || profile.history.page === 1}
+                          onClick={() => refresh(route, (profile.history?.page ?? 1) - 1)}>Newer</button>
+                        <span>Withdrawn history {profile.history.page} of {profile.history.pages}</span>
+                        <button type="button" className="outline" disabled={busy || profile.history.page >= profile.history.pages}
+                          onClick={() => refresh(route, (profile.history?.page ?? 1) + 1)}>Older</button>
+                      </nav>
+                    )}
                   </>
                 )}
               </section>
@@ -356,7 +332,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
         >
           {dialog.kind === "edit" && profile ? (
             <SummaryEditor profile={profile} dialog={dialog} busy={busy} alert={alert}
-              change={(edit) => { setDialog(edit); clearFailure(); }}
+              change={(edit) => { setDialog(draft.update(edit, profile)); clearFailure(); }}
               closeDialog={closeDialog} save={() => submit({
                 path: apiPath(route) + "/summary" + demoQuery(route),
                 tag: dialog.tag,
@@ -389,8 +365,7 @@ export default function Workspace({ candidates, recruiters }: Roster) {
           ) : (
             <>
               <p>
-                This creates a separate copy of the original six profiles. Anyone using the current link
-                can keep working in this demo.
+                This creates a separate copy of the original six profiles. Active links are protected. Inactive demos may expire after 24 hours.
               </p>
               {alert}
               <div className="dialog-buttons">

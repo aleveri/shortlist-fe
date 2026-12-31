@@ -13,7 +13,7 @@ class WorkspaceBoundary extends Component<{ children: ReactNode }> {
   }
 
   componentDidCatch(error: Error) {
-    console.error({ event: "workspace_render_failed", error: error.name });
+    console.error("workspace_render_failed", error.name);
   }
 
   render() {

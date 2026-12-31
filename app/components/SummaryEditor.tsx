@@ -1,6 +1,6 @@
 import type { Profile } from "../api/contract";
 
-export type Edit = { kind: "edit"; text: string; tag: string };
+export type Edit = { kind: "edit"; text: string; tag: string; restored?: boolean; dirty?: boolean };
 
 export function SummaryEditor({ dialog, change, save, profile, busy, alert, closeDialog }: {
   dialog: Edit;
@@ -18,6 +18,7 @@ export function SummaryEditor({ dialog, change, save, profile, busy, alert, clos
         if (!busy && dialog.tag === profile.summaryTag) save();
       }}
     >
+      {dialog.restored && <p role="status">Unsaved text restored from this tab. Review before saving.</p>}
       <label htmlFor="summary">{profile.name}</label>
       <textarea
         id="summary"

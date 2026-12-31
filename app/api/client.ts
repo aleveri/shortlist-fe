@@ -1,7 +1,11 @@
 import { confirmWrite, profileSchema, rosterSchema } from "./schemas.ts";
-import type { Profile, Roster } from "./contract";
+import type { Profile, Roster, SummaryRequest, AddRequest, PresentRequest, WithdrawRequest } from "./contract";
 
-export type WriteRequest = { path: string; key: string; body: object; tag?: string };
+export type WriteRequest = { path: string; key: string } & (
+  | { body: SummaryRequest; tag: string }
+  | { body: AddRequest | PresentRequest | WithdrawRequest; tag?: never }
+  | { path: "/api/demos"; body: Record<string, never>; tag?: never }
+);
 
 export function apiOrigin(value?: string) {
   if (!value?.trim()) return "";
@@ -65,7 +69,12 @@ export function createClient(origin?: string, send: typeof fetch = fetch, timeou
         },
         body: JSON.stringify(op.body),
       });
-      if (response.status >= 500 || response.status === 408) throw new Error("Write not confirmed.");
+      if (response.status >= 500 || response.status === 408) {
+        if (data && typeof data === "object" && "requestId" in data && typeof data.requestId === "string") {
+          console.warn("write_unconfirmed", data.requestId);
+        }
+        throw new Error("Write not confirmed.");
+      }
       if (!response.ok) return { ok: false as const, status: response.status, message: message(data) };
       return { ok: true as const, status: response.status, ...confirmWrite(op.path, data) };
     },

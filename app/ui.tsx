@@ -15,7 +15,7 @@ import {
 import { useEffect, useRef } from "react";
 import type { Application, Job, Person, Profile } from "./api/contract";
 
-export type EventAction = "add" | "withdraw" | "present" | "summary";
+export type EventAction = "add" | "withdraw" | "present";
 
 export function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
   return (
@@ -113,9 +113,9 @@ export function JobRow({
   const draft = status === "draft";
   const closed = job.status === "closed";
   const reasons = draft ? job.presentBlockers : app ? [] : job.addBlockers;
-  const blocker = reasons[0];
-  const reserved = blocker?.code === "RESERVED_FOR_CLIENT";
-  const needsText = blocker?.code === "SUMMARY_REQUIRED";
+  const blocker = reasons.length > 0;
+  const reserved = reasons.some(reason => reason.code === "RESERVED_FOR_CLIENT");
+  const needsText = reasons.some(reason => reason.code === "SUMMARY_REQUIRED");
   const rowId = app?.id || job.id;
   const tag = !app && closed ? "closed" : reserved && !app ? "reserved" : status || "available";
   const Icon = {
@@ -151,11 +151,11 @@ export function JobRow({
           <Icon size={15} strokeWidth={2.2} />
           {tag[0].toUpperCase() + tag.slice(1)}
         </span>
-        {blocker && (
-          <p className="reason">
-            {!app && closed ? "Choose an open job." : reserved ? blocker.shortMessage ?? blocker.message : blocker.message}
+        {reasons.map(reason => (
+          <p className="reason" key={reason.code}>
+            {reason.code === "OPENING_CLOSED" && !app ? "Choose an open job." : reason.shortMessage ?? reason.message}
           </p>
-        )}
+        ))}
         {presented && closed && <p className="reason">Opening closed. You can still withdraw.</p>}
         {draft && !blocker && !application && <p className="reason">Already added to this opening.</p>}
         {presented && !application && !closed && <p className="reason">Withdraw to add again.</p>}

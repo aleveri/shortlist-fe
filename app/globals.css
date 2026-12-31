@@ -1039,3 +1039,13 @@ dialog .notice {
     flex: 1 1 65%;
   }
 }
+
+.pages {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px;
+  border-top: 1px solid var(--line);
+}

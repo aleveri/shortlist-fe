@@ -32,13 +32,16 @@ test("2. Tomas can add another job only for Dental", async ({ page }) => {
   await expect(action(page, "o2", "Add draft")).toBeEnabled();
   await expect(opening(page, "o3")).toContainText("Release from Example Dental");
   await expect(action(page, "o3", "Add draft")).toHaveCount(0);
+  await action(page, "o2", "Add draft").click();
+  await expect(opening(page, "o2")).toHaveAttribute("data-state", "draft");
 });
 
 test("3. Confirming withdrawal releases Tomas", async ({ page }) => {
   await demo(page, "k2");
   await action(page, "o1", "Withdraw").click();
   await page.getByRole("button", { name: "Withdraw presentation" }).click();
-  await expect(action(page, "o3", "Add draft")).toBeEnabled();
+  await action(page, "o3", "Add draft").click();
+  await expect(opening(page, "o3")).toHaveAttribute("data-state", "draft");
 });
 
 test("4. Naledi can draft and must save a summary to present", async ({ page }) => {
@@ -91,7 +94,10 @@ test("8. Two recruiters compete for Peter and exactly one client wins", async ({
     }
     const responses = [page, other].map(tab => tab.waitForResponse(r => r.url().includes("/present?")));
     await Promise.all([action(page, "o1", "Present").click(), action(other, "o3", "Present").click()]);
-    expect((await Promise.all(responses)).map(r => r.status()).sort()).toEqual([200, 409]);
+    const replies = await Promise.all(responses);
+    const loser = replies[0].status() === 409 ? page : other;
+    expect(replies.map(r => r.status()).sort()).toEqual([200, 409]);
+    await expect(loser.getByRole("alert")).toContainText(/Reserved for Example .*Withdraw .* to release Peter Vale/);
     for (const tab of [page, other]) {
       await expect(tab.locator('[data-state="presented"]')).toHaveCount(1);
       await expect(tab.locator('[data-state="draft"]')).toHaveCount(1);

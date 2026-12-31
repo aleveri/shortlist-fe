@@ -18,21 +18,27 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
   const pendingRead = useRef<AbortController | null>(null);
   const cancelRead = useCallback(() => pendingRead.current?.abort(), []);
   const busyRef = useRef(false);
+  const historyPage = useRef(1);
+  const failures = useRef(0);
   const routeRef = useRef(route);
 
-  const refresh = useCallback(async (at: Route) => {
+  const refresh = useCallback(async (at: Route, page = historyPage.current) => {
     cancelRead();
     const controller = new AbortController();
     pendingRead.current = controller;
     const { signal } = controller;
     try {
-      const data = await api.profile(apiPath(at) + demoQuery(at), signal);
+      const data = await api.profile(apiPath(at) + demoQuery(at) + "&historyPage=" + page, signal);
       if (signal.aborted) return;
+      historyPage.current = page;
       setProfile(data);
       setReadError("");
+      failures.current = 0;
+      return data;
     } catch (e) {
-      if (!signal.aborted)
-        setReadError(
+      if (signal.aborted) return;
+      failures.current++;
+      setReadError(
           e instanceof Error && !(e instanceof TypeError)
             ? e.message
             : "Could not refresh the profile. Check your connection and try again.",
@@ -49,6 +55,7 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
         else url.searchParams.delete("demo");
         window.history.pushState(null, "", url);
       }
+      historyPage.current = 1;
       routeRef.current = to;
       setRoute(to);
       setProfile(undefined);
@@ -65,6 +72,16 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
     const sync = () => {
       if (!busyRef.current && document.visibilityState === "visible") void refresh(routeRef.current);
     };
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (!busyRef.current && document.visibilityState === "visible" && navigator.onLine) {
+        await refresh(routeRef.current);
+      }
+      if (!stopped) timer = setTimeout(poll, 15000 * 2 ** Math.min(3, failures.current));
+    };
+    let stopped = false;
+    timer = setTimeout(poll, 15000);
+    window.addEventListener("online", sync);
     window.addEventListener("popstate", pop);
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", sync);
@@ -76,6 +93,9 @@ export function useCandidateProfile(initialId: string, resetView: () => void) {
       };
     return () => {
       cancelRead();
+      stopped = true;
+      clearTimeout(timer);
+      window.removeEventListener("online", sync);
       window.removeEventListener("popstate", pop);
       window.removeEventListener("focus", sync);
       document.removeEventListener("visibilitychange", sync);
