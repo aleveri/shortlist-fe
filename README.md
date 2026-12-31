@@ -21,6 +21,7 @@ Development and preview proxy `/api` to `http://127.0.0.1:8787`. To override the
 | --- | --- |
 | `npm test` | Test the HTTP client, response validation and job rows without a running backend |
 | `npm run test:e2e` | Run the built app in Chromium, Firefox and WebKit |
+| `npm run verify` | Lint, type-check, run unit tests, check the contract and run the browser suite |
 | `npm run check-contract` | Fail if `app/api/contract.ts` differs from the backend contract |
 | `npm run sync-contract` | Copy `../shortlist-be/contracts/api.ts` into the frontend |
 | `npm run lint` | Check the TypeScript and React code |
@@ -40,13 +41,13 @@ Install dependencies with npm ci in both folders. The default backend path is ..
 
 Playwright builds the production bundle and starts Vite preview on port 5189 and a disposable D1 test server on port 8799. Leave these ports free. The suite covers all eight assessment scenarios, concurrency, recovery after malformed responses, keyboard focus, clipboard sharing and viewport widths from 320 to 1280 pixels.
 
-GitHub Actions verifies each repository independently. The frontend integration job also checks out the backend main branch for contract and browser tests. Merge the compatible backend changes first. The backend checkout uses its public read access.
+`npm test` runs the unit checks. `npm run verify` also runs the contract check and the browser suite. GitHub Actions verifies each repository independently. The frontend integration job checks out the backend main branch for contract and browser tests. Merge compatible backend changes first so the contract snapshot stays aligned.
 
 ## Review the workflow
 
 The profile offers **Add draft** in one click. Each row explains what the recruiter can do. The API decides whether adding, presenting and withdrawing are permitted. The editor preserves a local draft when another recruiter saves first. Requests time out after 12 seconds. The editor stays open if the API cannot confirm a save. Retry resends the original request key and body. Editing the draft or accepting a newer base version invalidates that retry. Save then creates a new request key. Reload and reconcile changes before repeating a request older than 24 hours.
 
-For the concurrency exercise, choose Peter Vale and copy the demo link to a second tab. Use different recruiters and present the two drafts at the same time. One presentation succeeds and the other draft remains. Run `npm run case8` in the backend for a deterministic version. With both servers running, the backend command `npm run case8:live -- http://localhost:5173` tests the local proxy. To restore the default workspace, stop the API and run `npm run reset` in the backend folder.
+For the concurrency exercise, choose Peter Vale and copy the demo link to a second tab. Use different recruiters and present the two drafts at the same time. One presentation succeeds and the other draft remains. Run `npm run case8` in the backend for a deterministic version. With both servers running, the backend command `npm run case8:live -- http://localhost:5173` tests the local proxy. To restore the default workspace, run `npm run reset` in the backend folder.
 
 ## Recovery and collaboration
 
@@ -56,7 +57,7 @@ Visible profiles check for updates every 15 seconds. Repeated failures increase 
 
 The Applications tab shows every active application plus 20 withdrawals per page. The backend protects recently used demo links for at least 24 hours. Select Fresh demo to replace an expired link. The default workspace never expires.
 
-To run the deterministic concurrency case or reset the default local data, use `npm run case8` or `npm run reset` in the backend checkout. Stop the local API before resetting and restart it afterward.
+To run the deterministic concurrency case or reset the default local data, use `npm run case8` or `npm run reset` in the backend checkout. Reset works while the local API is running.
 
 ## Code map
 
@@ -81,7 +82,9 @@ The contract snapshot allows independent builds. When response fields change, up
 
 OpenAI Codex helped implement the interface and tests. An early version repeated release instructions in several places. The profile now gives the full explanation once, with a link from each affected row.
 
-During the split, the initial page stopped importing the server fixture. Candidate and recruiter records now enter through the API. This keeps server data and policy code out of the frontend bundle.
+Cursor with Grok was used later for review, response validation, draft recovery, retry reconciliation and browser coverage. During the split, the initial page stopped importing the server fixture. Candidate and recruiter records now enter through the API. This keeps server data and policy code out of the frontend bundle.
+
+A first browser assertion looked for the word Withdraw and also matched Withdrawn history rows. The test now asks for the Withdraw button by exact name.
 
 ## Another way
 
@@ -89,6 +92,6 @@ A recruiter could collect candidates in a client-specific queue while reading pr
 
 ## Next steps
 
-For a larger roster, move search and pagination to the server.
+For a larger roster, move candidate search to the server. Withdrawn application history is already paged.
 
 DM Sans is bundled under the SIL Open Font License in `public/fonts/OFL.txt`.

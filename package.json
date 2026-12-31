@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "node --import tsx --test tests/*.test.tsx",
+    "verify": "npm run lint && npm run typecheck && npm test && npm run check-contract && npm run test:e2e",
     "preview": "vite preview",
     "sync-contract": "node scripts/contract.mjs --sync",
     "check-contract": "node scripts/contract.mjs",
